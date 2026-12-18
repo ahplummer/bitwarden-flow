@@ -99,6 +99,9 @@ bwset LINEAR_API_KEY DB_PASS GH_TOKEN
 bwset LINEAR_API_KEY NOT_A_REAL_SECRET
 # Set LINEAR_API_KEY; could not find NOT_A_REAL_SECRET to set
 
+bwset OPENROUTER_API_KEY=PI_OPENROUTER_API_KEY
+# Set OPENROUTER_API_KEY (value from the Bitwarden secret PI_OPENROUTER_API_KEY)
+
 bwshow LINEAR_API_KEY
 # Prints the bare value; nothing is exported
 
@@ -119,6 +122,8 @@ bwunset --all
 ```
 
 `bwset` accepts any mix of secret keys and secret IDs (UUIDs), and any number of them in one call. It fetches the project's secret list from Bitwarden once per call and reuses it for every lookup, rather than one round trip per secret. It sets whatever it can find and reports the rest — a missing secret doesn't block the others from being set.
+
+To export a secret under a different variable name, pass `LOCAL=REMOTE`: `LOCAL` is the env var to set, `REMOTE` is the Bitwarden secret key or ID. Plain arguments (no `=`) export under the secret's own key, as before. This is also how to set a variable from a secret ID, since an ID is not a valid variable name on its own: `bwset DB_PASS=<secret-id>`.
 
 If two secrets share the same key, `bwset` won't guess which one you meant — pass the secret's ID instead.
 

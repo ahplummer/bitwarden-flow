@@ -6,6 +6,7 @@
 #
 #     bwset LINEAR_API_KEY                  # sets LINEAR_API_KEY in the current shell
 #     bwset LINEAR_API_KEY DB_PASS GH_TOKEN # sets all three, one shared secret-list fetch
+#     bwset OPENROUTER_API_KEY=PI_OPENROUTER_API_KEY  # export secret PI_... as OPENROUTER_API_KEY
 #     bwshow LINEAR_API_KEY                 # print the value to the terminal, nothing exported
 #     bwlist                                # list secret keys and IDs (no values)
 #     bwlistall                             # list every secret as KEY=value (prints values)
@@ -60,9 +61,20 @@ bwset() {
   json="$(__bws_fetch_list)" || return 1
 
   local -a set_vars=() missing_vars=()
-  local key count value
+  local arg name key count value
 
-  for key in "$@"; do
+  for arg in "$@"; do
+    # LOCAL=REMOTE exports Bitwarden secret REMOTE as env var LOCAL
+    if [[ "$arg" == *=* ]]; then
+      name="${arg%%=*}"; key="${arg#*=}"
+    else
+      name="$arg"; key="$arg"
+    fi
+    if [[ ! "$name" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+      printf "bwset: '%s' is not a valid variable name\n" "$name" >&2
+      missing_vars+=("$arg")
+      continue
+    fi
     count="$(jq --arg k "$key" '[.[] | select(.key == $k or .id == $k)] | length' <<<"$json")"
     if [[ "$count" == "0" ]]; then
       printf "bwset: no secret with key or id '%s'\n" "$key" >&2
@@ -80,19 +92,26 @@ bwset() {
       missing_vars+=("$key")
       continue
     fi
-    export "$key=$value"
-    set_vars+=("$key")
+    export "$name=$value"
+    set_vars+=("$name")
     # remember what we set so `bwunset --all` can clean up
     case " ${__BWSET_VARS:-} " in
-      *" $key "*) : ;;
-      *) __BWSET_VARS="${__BWSET_VARS:-}${__BWSET_VARS:+ }$key" ;;
+      *" $name "*) : ;;
+      *) __BWSET_VARS="${__BWSET_VARS:-}${__BWSET_VARS:+ }$name" ;;
     esac
   done
   unset value
 
   local set_msg="" miss_msg=""
-  [[ ${#set_vars[@]} -eq 0 ]]     || set_msg="Set $(IFS=', '; echo "${set_vars[*]}")"
-  [[ ${#missing_vars[@]} -eq 0 ]] || miss_msg="could not find $(IFS=', '; echo "${missing_vars[*]}") to set"
+  # join with ", " (IFS joins with only its first character, so build it by hand)
+  if [[ ${#set_vars[@]} -gt 0 ]]; then
+    set_msg="$(printf '%s, ' "${set_vars[@]}")"
+    set_msg="Set ${set_msg%, }"
+  fi
+  if [[ ${#missing_vars[@]} -gt 0 ]]; then
+    miss_msg="$(printf '%s, ' "${missing_vars[@]}")"
+    miss_msg="could not find ${miss_msg%, } to set"
+  fi
 
   if [[ -n "$set_msg" && -n "$miss_msg" ]]; then
     printf '%s; %s\n' "$set_msg" "$miss_msg"
@@ -164,13 +183,16 @@ bwunset() {
   if [[ "${1:-}" == "--all" ]]; then
     local -a unset_vars=()
     local v
-    for v in ${__BWSET_VARS:-}; do
+    # unquoted $(...) is word-split in both bash and zsh; a bare $VAR is not split in zsh
+    for v in $(printf '%s' "${__BWSET_VARS:-}"); do
       unset "$v"
       unset_vars+=("$v")
     done
     unset __BWSET_VARS
     if [[ ${#unset_vars[@]} -gt 0 ]]; then
-      printf 'Unset %s\n' "$(IFS=', '; echo "${unset_vars[*]}")"
+      local msg
+      msg="$(printf '%s, ' "${unset_vars[@]}")"
+      printf 'Unset %s\n' "${msg%, }"
     else
       printf 'Nothing to unset\n'
     fi
@@ -184,7 +206,7 @@ bwunset() {
   printf 'Unset %s\n' "$1"
   # drop it from the tracking list
   local kept="" v
-  for v in ${__BWSET_VARS:-}; do
+  for v in $(printf '%s' "${__BWSET_VARS:-}"); do
     [[ "$v" == "$1" ]] || kept="${kept}${kept:+ }$v"
   done
   __BWSET_VARS="$kept"
